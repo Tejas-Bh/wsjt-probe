@@ -242,6 +242,9 @@ def main():
     ap.add_argument("--out", default="wsjt_probe")
     ap.add_argument("--min-station-msgs", type=int, default=3)
     ap.add_argument("--station", default=None, help="print the within-station spread series for CALL and exit")
+    ap.add_argument("--min-snr-sym", type=float, default=None, dest="min_snr_sym",
+                    help="drop ok messages with symbol SNR below this (dB); 2 removes the gate-selection bias "
+                         "at the cost of about 40%% of the messages in the overnight run")
     ap.add_argument("--pair-gap-min", type=float, default=10.0, dest="pair_gap_min",
                     help="max gap in minutes for slot-to-slot frequency pairs (default 10)")
     ap.add_argument("--far-km", type=float, default=1000.0, help="threshold for the 'far' fraction")
@@ -298,6 +301,11 @@ def main():
                    "from gated statistics." % (~msgs["has_quality"]).sum())
     good = msgs[msgs["ok"] == True].copy()  # noqa: E712
     out.append("quality.ok: %d of %d messages (%.0f%%)" % (len(good), len(msgs), 100.0 * len(good) / max(len(msgs), 1)))
+    if a.min_snr_sym is not None:
+        n0 = len(good)
+        good = good[good["snr_sym_db"] >= a.min_snr_sym].copy()
+        out.append("--min-snr-sym %.1f dB: kept %d of %d ok messages (below this the quality gate favours narrow "
+                   "spreads, see validation/RESULTS.md)" % (a.min_snr_sym, len(good), n0))
     if len(good) == 0:
         print("\n".join(out))
         msgs.to_csv(a.out + "_messages.csv", index=False)
