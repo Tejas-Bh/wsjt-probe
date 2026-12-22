@@ -198,3 +198,30 @@ difference): 0.29 Hz before 17:00 vs 0.14 Hz after. The difference grows with th
 gaps of <= 4 / 4-10 / 10-30 min), so part of the "transmitter wander" is path variation on minute timescales,
 and it quietens at dusk in step with the spread. Mean frequency across transmitters cancels because path Doppler
 has either sign per path.
+
+## Spread vs symbol SNR: selection by the quality gate (2026-12-21)
+
+On the overnight data spread correlated with `snr_sym_db` (Spearman 0.35 overall, 0.38 day, 0.21 night) but not with the
+decoder's reported SNR (0.05; flat in every decoder-SNR bin). `validation/snr_spread_sim.py` (single ray, no drift,
+12 trials per cell; logs `snr_spread_sim.log`, `snr_spread_sim_low.log`) shows:
+- `snr_sym_db` does not depend on the true spread (e.g. 18.4 / 18.4 / 17.8 / 18.2 dB for true sigma 0.02 / 0.05 /
+  0.10 / 0.20 at -14 dB in 2500 Hz).
+- The spread estimate is unbiased down to snr_sym of about +2 dB (0.019 / 0.052 / 0.095 / 0.189 Hz for true 0.02 /
+  0.05 / 0.10 / 0.20 at -30 dB).
+- Below about -2 dB the quality gate (llr >= 15) selects against wide spreads: at -34 dB in 2500 Hz (snr_sym
+  about -2 dB) 4/12 of sigma = 0.20 pass, 12/12 of narrower ones; at -38 dB 0/12 and 1/12 pass for 0.20 and 0.10.
+  The estimator is not biased; the surviving messages are the narrow ones. That creates a positive spread-snr_sym
+  correlation at the low end.
+- In the real data 169 of 699 ok messages have snr_sym <= 0 dB (70 day, 99 night), with a median spread 0.049 Hz
+  in both periods. Restricting to snr_sym > 2 dB (unbiased range) the dusk drop remains: median 0.095 -> 0.060 Hz
+  (231 vs 186 messages, Mann-Whitney p ~ 1e-19; station-demeaned +0.013 -> -0.013). The correlation with snr_sym in
+  that range is 0.12.
+- Conclusion: the dusk narrowing is not a gate or spot-rate artifact. The spread numbers for messages with
+  snr_sym <= 0 dB should be read as an upper bound on what the gate allows through; the pipeline's per-message
+  spread is still fine, but population means over low-snr_sym messages are biased low. Use snr_sym > 2 dB when
+  comparing populations.
+
+Open: for the same decoder SNR (-17 to -21 dB) the real data has snr_sym about 2-4 dB where this simulation gives
+10-14 dB. The 7-10 dB offset is not explained (candidates: wsprd's SNR reference, non-white Kiwi noise across the
+2500 Hz band, loss in alignment/pilot, power in the fading not captured). It does not change the conclusions above,
+which use snr_sym only as a relative axis.

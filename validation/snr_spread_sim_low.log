@@ -1,0 +1,17 @@
+/home/tejas/wsjt-probe/validation/snr_spread_sim.py:43: RuntimeWarning: All-NaN slice encountered
+  np.nanmedian(se), *np.nanpercentile(se, [10, 90]), np.median(sa)))
+/home/tejas/wsjt-probe/env/lib/python3.12/site-packages/numpy/lib/_nanfunctions_impl.py:1396: RuntimeWarning: All-NaN slice encountered
+  return _nanquantile_unchecked(
+true_sigma snr2500 | n  ok | snr_sym med [p10,p90] | sigma_est med [p10,p90] (ok only) | sigma_est med (all)
+0.02   -30 | 12 12 |   2.7 [  2.1,  4.2] | 0.019 [0.015,0.021] | 0.019
+0.02   -34 | 12 12 |  -1.2 [ -2.1,  0.4] | 0.020 [0.009,0.022] | 0.020
+0.02   -38 | 12 11 |  -4.5 [ -6.3, -3.1] | 0.019 [0.008,0.026] | 0.019
+0.05   -30 | 12 12 |   2.2 [  1.5,  2.9] | 0.052 [0.040,0.060] | 0.052
+0.05   -34 | 12 12 |  -1.9 [ -2.7, -0.9] | 0.054 [0.035,0.072] | 0.054
+0.05   -38 | 12  2 |  -5.7 [ -7.8, -4.3] | 0.049 [0.033,0.066] | 0.058
+0.10   -30 | 12 12 |   2.3 [  1.6,  3.0] | 0.095 [0.086,0.104] | 0.095
+0.10   -34 | 12 12 |  -1.8 [ -2.4, -0.7] | 0.103 [0.082,0.110] | 0.103
+0.10   -38 | 12  1 |  -5.3 [ -6.6, -2.5] | 0.032 [0.032,0.032] | 0.109
+0.20   -30 | 12 12 |   1.9 [  1.3,  3.2] | 0.189 [0.167,0.251] | 0.189
+0.20   -34 | 12  4 |  -1.9 [ -3.7,  1.2] | 0.168 [0.138,0.215] | 0.173
+0.20   -38 | 12  0 |  -7.5 [-11.2, -3.4] | nan [nan,nan] | 0.044
