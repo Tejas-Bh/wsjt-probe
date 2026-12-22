@@ -180,3 +180,21 @@ Absolute frequency (freq_hz demeaned per transmitter):
   warm-up, and drift within the 110 s) rather than path Doppler. The path Doppler is below it.
 - Reading a path Doppler off absolute frequency needs a reference carrier that does not wander (the DCF77 idea,
   not yet implemented), or many more messages per transmitter.
+
+## Follow-up checks on the overnight run (2026-12-21)
+
+Is the spread drop a selection effect of fewer spots (6.2 spots/slot before 17:00, 2.6 after)?
+- Stations seen in both periods (>= 3 ok messages each, plain callsigns, 7 stations): median spread fell for all 7
+  (day median 0.127 -> night 0.053 Hz; Wilcoxon p = 0.016). The same stations narrowing rules out "only quiet stations
+  survive at night" as the whole story. n is small.
+- Strong messages only (symbol SNR above the median): 0.096 -> 0.060 Hz, so it is not just weak spots disappearing.
+- Not ruled out: selection within a station (a weak path may only decode in its quieter moments at night).
+- Spread vs symbol SNR within a period: rho = 0.33 (day), 0.19 (night). Spread vs reported SNR was about 0 globally,
+  so this needs a look (a spread-dependent bias in snr_sym_db, or real: stronger signals come from more
+  disturbed, multi-mode paths).
+
+Frequency: consecutive-slot differences of the same transmitter (dt <= 10 min, 144 pairs; robust sigma of the
+difference): 0.29 Hz before 17:00 vs 0.14 Hz after. The difference grows with the gap (0.11 / 0.18 / 0.27 Hz for
+gaps of <= 4 / 4-10 / 10-30 min), so part of the "transmitter wander" is path variation on minute timescales,
+and it quietens at dusk in step with the spread. Mean frequency across transmitters cancels because path Doppler
+has either sign per path.
