@@ -225,3 +225,40 @@ Open: for the same decoder SNR (-17 to -21 dB) the real data has snr_sym about 2
 10-14 dB. The 7-10 dB offset is not explained (candidates: wsprd's SNR reference, non-white Kiwi noise across the
 2500 Hz band, loss in alignment/pilot, power in the fading not captured). It does not change the conclusions above,
 which use snr_sym only as a relative axis.
+
+## Transmitter stability screen and Pruhonice ionosonde comparison (2026-12-21 run)
+
+Transmitter stability (slot-to-slot frequency change, gap <= 10 min, >= 4 pairs, 10 transmitters, ok messages):
+robust sigma of the difference 0.04 Hz for VA1XX (4 pairs) and TA4/G8SCU (7 pairs); every other transmitter 0.15-0.64 Hz
+(EB1A 0.151 over 51 pairs at snr_sym -0.7 dB, PA3AAW 0.19, EA6LA 0.16). Two candidates for a disciplined oscillator,
+both with too few pairs to say; the rest are not usable for an absolute shift at the 0.1 Hz level. A longer run
+would be needed to confirm TA4/G8SCU.
+
+Pruhonice (URSI PQ052, 50.0 N 14.6 E, DPS-4D) autoscaled foF2 / hmF2, GIRO DIDBase `fastchar/getbest`, 5-min cadence,
+confidence score >= 60, 30-min medians. Data: GIRO DIDBase, CC-BY-NC-SA 4.0; credit the PQ052 data provider and the
+Lowell GIRO Data Center when publishing (rules of the road: https://ulcar.uml.edu/DIDBase/RulesOfTheRoadForDIDBase.htm).
+
+    bin(UTC)  foF2   hmF2   | spread (snr_sym>2) med  n
+    14:30     4.93   213    | 0.11  36
+    15:00     4.45   202    | 0.09  63
+    15:30     3.30   217    | 0.09  64
+    16:00     2.95   239    | 0.10  48
+    16:30     2.70   284    | 0.09  20
+    17:00     2.92   272    | 0.04   8
+    17:30     2.92   285    | 0.06  12
+    18:00-20:30 2.85-3.47  240-283 | 0.05-0.07
+    21:00-22:30 2.9-3.9    279-324 | 0.05-0.07
+
+The F2 layer collapses between 14:30 and 16:30 (foF2 4.9 -> 2.7 MHz, hmF2 about 205 -> 285 km) and the spread drops
+at 17:00, 30-60 min later, at the same time as the reported-SNR minimum (-25 dB). Spearman of 30-min spread vs hmF2:
+-0.51 (n = 17, p = 0.036, bins are autocorrelated); vs foF2: 0.11 (not significant; both are steps, not trends).
+Reading: consistent with the daytime-to-night transition, with a lag that could be geometry (the paths' reflection
+points are west and north of Pruhonice, where sunset is later) and bin sizes of 8-22 messages after 17:00. A single
+ionosonde is not a measurement of these paths; this supports the timing of the drop but does not confirm the cause.
+The later hmF2 rise at 21:00 has no counterpart in spread.
+
+HamSCI WSPRSonde (from HamSCI pages, self-reported, not independently checked): GPS-disciplined multiband WSPR
+transmitter (WSPRSonde-8, Turn Island Systems; Leo Bodnar GPSDO), about a dozen running 24/7 as of June 2025, with 10
+more planned across North America; also installed at the WWV/WWVH sites for Doppler comparison. With both ends locked,
+frequency deviation is attributable to propagation. Sources: https://hamsci.org/node/987,
+https://hamsci.org/sites/default/files/pages/hamsci_workshop_2024/posters/P17_Robinett_WSPRSonde_WSPRDaemon.pdf
