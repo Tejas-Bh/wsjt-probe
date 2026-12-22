@@ -274,7 +274,7 @@ def _z_record(z):
     return {"rms": rms, "ri": [float(v) for v in ri]}
 
 
-def estimate_channel(rx_iq, ref_iq, fs, dt, compute_ci=False, fast=True, spec=FT8):
+def estimate_channel(rx_iq, ref_iq, fs, dt, compute_ci=False, fast=True, spec=FT8, legacy=False):
     n = min(len(rx_iq), len(ref_iq))
     rx_iq, ref_iq = rx_iq[:n], ref_iq[:n]
     off = spec.dt_offset_s
@@ -282,6 +282,7 @@ def estimate_channel(rx_iq, ref_iq, fs, dt, compute_ci=False, fast=True, spec=FT
 
     fdot = 0.0
     f0_chirp = None
+    fdot_chirp = 0.0
     if fast:
         shift, rxd, refd = refine_alignment_fast(rx_iq, ref_iq, fs, shift0, spec)
         ad, bd = _pair(rxd, refd, int(round(shift / spec.decim)))
@@ -295,6 +296,9 @@ def estimate_channel(rx_iq, ref_iq, fs, dt, compute_ci=False, fast=True, spec=FT
         a_, b_ = _pair(rx_iq, ref_iq, shift)
         f0 = _pilot(a_ * np.conj(b_), fs, spec.pilot_max_hz)
     a, b = _pair(rx_iq, ref_iq, shift)
+
+    if spec.chirp_max_hz_per_s > 0 and not legacy:
+        return _estimate_joint(a, b, fs, spec, shift, shift0, f0, f0_chirp, fdot_chirp)
 
     def _fit(z_):
         return fit_doppler(z_, spec.symbol_s, compute_ci=compute_ci, fd_max=spec.fd_max_hz,
@@ -333,4 +337,185 @@ def estimate_channel(rx_iq, ref_iq, fs, dt, compute_ci=False, fast=True, spec=FT
     quality = dict(base_q,
                    ok=bool(fit["llr"] > spec.llr_min and fit["n_symbols"] >= spec.min_symbols),
                    llr=fit["llr"], snr_sym_db=fit["snr_sym_db"], n_symbols=fit["n_symbols"])
+    return {"channel": channel, "quality": quality, "z": _z_record(z)}
+
+
+# ======================================================================================
+# Joint drift + (optional) two-ray fit.   fit_channel() / estimate_channel(legacy=False)
+#
+# Replaces the "dechirp, keep it only if the likelihood improves by 3" logic. The linear drift is a
+# parameter of the likelihood (a quadratic phase on the symbol series about mid-transmission), fitted
+# jointly with the Doppler spectrum, so it is always estimated, cannot absorb real fading, and the
+# reported shift is the frequency AT MID-TRANSMISSION (quality["freq_ref"] == "mid").
+# A second Gaussian Doppler component is accepted only if it lowers -2 log L by TWO_RAY_DELTA
+# (3 extra parameters); then the headline spread is the std of the COMBINED spectrum, which the
+# single-Gaussian fit underestimates for a two-lobed spectrum.
+# ======================================================================================
+TWO_RAY_DELTA = 15.0      # required drop in -2 log L for the two-ray model (calibrated on single-ray injections)
+RAY_SIG_MAX = 0.4         # per-component spread bound (Hz): keeps components identifiable below Nyquist/2
+
+
+# 4-point Gauss-Legendre per half (8 total): max error 3e-4 of the signal power vs the 16-point rule,
+# far below the noise, and half the cost of every likelihood evaluation
+_gx4, _gw4 = np.polynomial.legendre.leggauss(4)
+_V4 = np.concatenate([(_gx4 - 1) / 2, (_gx4 + 1) / 2])
+_WV4 = np.concatenate([_gw4 / 2 * (1 - np.abs((_gx4 - 1) / 2)), _gw4 / 2 * (1 - np.abs((_gx4 + 1) / 2))])
+
+
+def _acov_multi(K, T, comps, N):
+    """Autocovariance of the symbol series for several Gaussian Doppler components [(P, sigma, fd), ...]."""
+    tau = (np.arange(K)[:, None] + _V4[None, :]) * T
+    r = np.zeros(K, dtype=complex)
+    for P, s, fd in comps:
+        a = 2 * np.pi ** 2 * s ** 2
+        r += P * (_WV4[None, :] * np.exp(-a * tau ** 2 + 2j * np.pi * fd * tau)).sum(axis=1)
+    r[0] += N
+    return r
+
+
+def _nll_multi(zr, T, comps, N):
+    r = _acov_multi(len(zr), T, comps, N)
+    try:
+        L = np.linalg.cholesky(toeplitz(r, np.conj(r)))
+    except np.linalg.LinAlgError:
+        return 1e10
+    y = solve_triangular(L, zr, lower=True)
+    return float(2 * np.sum(np.log(np.diag(L).real)) + np.sum(np.abs(y) ** 2))
+
+
+def _unpack(x, ncomp):
+    lp1, ln, ls1, fd1, fdm = x[:5]               # fdm: drift in Hz/min
+    comps = [(np.exp(lp1), np.exp(ls1), fd1)]
+    if ncomp == 2:
+        lp2, ls2, fd2 = x[5:8]
+        comps.append((np.exp(lp2), np.exp(ls2), fd2))
+    return comps, np.exp(ln), fdm
+
+
+def _nll_joint(x, z, T, tc, ncomp):
+    comps, N, fdm = _unpack(x, ncomp)
+    zr = z * np.exp(-1j * np.pi * (fdm / 60.0) * tc ** 2)      # remove the drift about mid-transmission
+    return _nll_multi(zr, T, comps, N)
+
+
+def _equivalent(comps):
+    """(sigma_eq, fd_mean) of the combined Gaussian-mixture Doppler spectrum."""
+    p = np.array([c[0] for c in comps], float)
+    p = p / p.sum()
+    s = np.array([c[1] for c in comps], float)
+    m = np.array([c[2] for c in comps], float)
+    fd = float(np.sum(p * m))
+    return float(np.sqrt(max(np.sum(p * (s ** 2 + m ** 2)) - fd ** 2, 0.0))), fd
+
+
+def fit_channel(z, spec, drift0=None, fd_init=None, try_two_ray=True):
+    """Joint ML fit of the symbol series z (unit-spaced symbols of length spec.symbol_s).
+
+    drift0   optional first guess of the drift in Hz/min (from the dechirp search)
+    fd_init  optional first guess of the mean Doppler at mid-transmission relative to the pilot used for z
+    Returns a dict or None."""
+    T = spec.symbol_s
+    K = len(z)
+    if K < 20:
+        return None
+    s = np.sqrt(np.mean(np.abs(z) ** 2))
+    if s == 0:
+        return None
+    zn = (z / s).astype(complex)
+    tc = (np.arange(K) + 0.5) * T - K * T / 2.0                 # symbol centres about mid-transmission
+    fd_max, sig_min = spec.fd_max_hz, spec.sig_min_hz
+    sig_hi = min(spec.sig_max_hz, RAY_SIG_MAX if try_two_ray else spec.sig_max_hz)
+    dmax = spec.chirp_max_hz_per_s * 60.0                         # Hz/min
+    r1 = np.mean(zn[1:] * np.conj(zn[:-1]))
+    fd0 = float(np.clip(np.angle(r1) / (2 * np.pi * T), -fd_max, fd_max)) if fd_init is None else \
+        float(np.clip(fd_init, -fd_max, fd_max))
+    b1 = [(-12, 6), (-12, 6), (np.log(sig_min), np.log(spec.sig_max_hz)), (-fd_max, fd_max), (-dmax, dmax)]
+    mid = float(np.sqrt(sig_min * spec.sig_max_hz))
+    best = None
+    d_starts = [0.0] + ([float(np.clip(drift0, -dmax, dmax))] if drift0 is not None else [])
+    for sig0, p0 in ((max(sig_min * 5, 0.1 * mid), 0.6), (mid * 0.5, 0.6), (mid * 2.0, 0.4)):
+        sig0 = float(np.clip(sig0, sig_min * 1.01, spec.sig_max_hz * 0.99))
+        for d0 in d_starts:
+            x0 = [np.log(p0), np.log(1 - p0 + 1e-3), np.log(sig0), fd0, d0]
+            res = minimize(_nll_joint, x0, args=(zn, T, tc, 1), method="L-BFGS-B", bounds=b1)
+            if best is None or res.fun < best.fun:
+                best = res
+    comps, N, fdm = _unpack(best.x, 1)
+    nll0 = K * np.log(np.mean(np.abs(zn) ** 2)) + K               # noise-only model
+    out = {
+        "sigma_single_hz": comps[0][1], "fd_hz": comps[0][2], "drift_hz_per_min": float(fdm),
+        "power": comps[0][0] * s ** 2, "noise": N * s ** 2,
+        "snr_sym_db": float(10 * np.log10(comps[0][0] / N)),
+        "llr": float(nll0 - best.fun), "n_symbols": int(K), "nll_single": float(best.fun),
+        "two_ray": False, "rays": None, "delta_nll_two_ray": 0.0,
+        "sigma_hz": comps[0][1], "spread_lo_hz": None, "spread_hi_hz": None,
+    }
+    if try_two_ray and spec.chirp_max_hz_per_s > 0 and out["llr"] > spec.llr_min:
+        sig_hi2 = min(RAY_SIG_MAX, spec.sig_max_hz)
+        b2 = [(-12, 6), (-12, 6), (np.log(sig_min), np.log(sig_hi2)), (-fd_max, fd_max), (-dmax, dmax),
+              (-12, 6), (np.log(sig_min), np.log(sig_hi2)), (-fd_max, fd_max)]
+        fd1, p1 = comps[0][2], comps[0][0]
+        b_two = None
+        sg = 0.03
+        # two informed starts: a split that reproduces the single fit's spread, and twice that
+        split0 = float(np.clip(2.0 * np.sqrt(max(comps[0][1] ** 2 - sg ** 2, 4e-4)), 0.06, 0.6))
+        for split in (split0, min(2.0 * split0, 1.2 * fd_max)):
+            x0 = [np.log(p1 * 0.5), np.log(N), np.log(sg), np.clip(fd1 - split / 2, -fd_max, fd_max), fdm,
+                  np.log(p1 * 0.5), np.log(sg), np.clip(fd1 + split / 2, -fd_max, fd_max)]
+            res = minimize(_nll_joint, x0, args=(zn, T, tc, 2), method="L-BFGS-B", bounds=b2)
+            if b_two is None or res.fun < b_two.fun:
+                b_two = res
+        out["delta_nll_two_ray"] = float(best.fun - b_two.fun)
+        if best.fun - b_two.fun > TWO_RAY_DELTA:
+            c2, N2, fdm2 = _unpack(b_two.x, 2)
+            c2 = sorted(c2, key=lambda c: c[2])
+            ptot = sum(c[0] for c in c2)
+            seq, fdq = _equivalent(c2)
+            out.update({
+                "two_ray": True, "sigma_hz": seq, "fd_hz": fdq, "drift_hz_per_min": float(fdm2),
+                "power": ptot * s ** 2, "noise": N2 * s ** 2,
+                "llr_two_ray": float(nll0 - b_two.fun),     # "llr" stays the single-ray value: it gates ok
+                "rays": [{"power_frac": float(c[0] / ptot), "fd_hz": float(c[2]), "sigma_hz": float(c[1])}
+                         for c in c2],
+                "ray_split_hz": float(c2[1][2] - c2[0][2]),
+                "ray_power_ratio": float(min(c2[0][0], c2[1][0]) / max(c2[0][0], c2[1][0])),
+            })
+    return out
+
+
+def _estimate_joint(a, b, fs, spec, shift, shift0, f0, f0_chirp, fdot_chirp):
+    """Joint drift + (optional) two-ray fit on the symbol series at the plain pilot (see fit_channel).
+    Reported frequencies refer to MID-transmission."""
+    z = symbol_series(a, b, fs, f0, 0.0, spec)
+    K = len(z)
+    drift0 = fd_init = None
+    if f0_chirp is not None:
+        drift0 = fdot_chirp * 60.0
+        fd_init = f0_chirp + fdot_chirp * K * spec.symbol_s / 2.0 - f0     # dechirp frequency at mid-transmission
+    fit = fit_channel(z, spec, drift0=drift0, fd_init=fd_init)
+    base_q = {"mode": spec.name, "pilot_hz": f0, "align_offset_ms": (shift - shift0) / fs * 1e3,
+              "freq_ref": "mid", "joint_fit": True}
+    if fit is None:
+        return {
+            "channel": {"doppler_shift_hz": None, "doppler_spread_hz": None, "spread_lo_hz": None,
+                        "spread_hi_hz": None, "path_power": None, "spread_single_hz": None, "rays": None},
+            "quality": dict(base_q, ok=False, llr=0.0, snr_sym_db=None, n_symbols=int(K), drift_hz_per_min=0.0,
+                            drift_removed=False, two_ray=False),
+            "z": _z_record(z),
+        }
+    channel = {
+        "doppler_shift_hz": float(f0 + fit["fd_hz"]),    # frequency at mid-transmission, raw (rx clock included)
+        "doppler_spread_hz": fit["sigma_hz"],            # std of the combined spectrum (two-ray if accepted)
+        "spread_single_hz": fit["sigma_single_hz"],      # what the single-Gaussian fit alone reports
+        "spread_lo_hz": None, "spread_hi_hz": None,
+        "path_power": fit["power"],
+        "rays": fit["rays"],
+    }
+    quality = dict(base_q,
+                   ok=bool(fit["llr"] > spec.llr_min and fit["n_symbols"] >= spec.min_symbols),
+                   llr=fit["llr"], snr_sym_db=fit["snr_sym_db"], n_symbols=fit["n_symbols"],
+                   drift_hz_per_min=fit["drift_hz_per_min"],
+                   drift_removed=bool(abs(fit["drift_hz_per_min"]) > 0.03),   # "drift significant"
+                   two_ray=bool(fit["two_ray"]), delta_nll_two_ray=fit["delta_nll_two_ray"],
+                   ray_split_hz=fit.get("ray_split_hz"), ray_power_ratio=fit.get("ray_power_ratio"))
     return {"channel": channel, "quality": quality, "z": _z_record(z)}

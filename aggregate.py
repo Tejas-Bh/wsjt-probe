@@ -153,8 +153,45 @@ def load(files, rx_ll):
                 "spread_lo_hz": tap.get("spread_lo_hz"),
                 "spread_hi_hz": tap.get("spread_hi_hz"),
                 "shift_hz": tap.get("doppler_shift_hz"),
+                "freq_hz": _freq_hz(tap, q, msg, mode_),
+                "spread_single_hz": tap.get("spread_single_hz"),
+                "two_ray": (bool(q.get("two_ray")) if q and q.get("joint_fit") else None),
+                "ray_split_hz": q.get("ray_split_hz") if q else None,
+                "ray_power_ratio": q.get("ray_power_ratio") if q else None,
+                "delta_nll_two_ray": q.get("delta_nll_two_ray") if q else None,
             })
     return pd.DataFrame(rows), errors, n_err_total
+
+
+def _freq_hz(tap, q, msg, mode_):
+    """Absolute received audio frequency at mid-transmission (see slot_pipeline.absolute_freq_hz);
+    recomputed for files written before the pipeline stored it."""
+    if tap.get("freq_hz") is not None:
+        return tap["freq_hz"]
+    if tap.get("doppler_shift_hz") is None or msg.get("hz") is None:
+        return None
+    f = msg["hz"] + tap["doppler_shift_hz"]
+    if q and q.get("drift_removed") and q.get("freq_ref") != "mid":
+        from modes import get_mode
+        sp = get_mode(mode_)
+        f += q["drift_hz_per_min"] / 60.0 * sp.n_symbols * sp.symbol_s / 2.0
+    return f
+
+
+def tx_segments(good, gap_hz=2.0):
+    """Label each ok message with a 'transmitter' key: call + frequency cluster. A call can appear
+    on several frequencies (hashed '...' calls, stations that hop slots, two transmitters with one
+    call); their offsets differ by Hz, which would swamp a sub-Hz Doppler. Clusters split at gaps
+    > gap_hz in the sorted frequencies of that call."""
+    key = pd.Series(index=good.index, dtype=object)
+    # hashed calls ('<...>', or a call whose partner is hashed) can pool several transmitters under one
+    # label, so they get no transmitter key and are left out of the frequency demeaning
+    named = good[~good["message"].astype(str).str.contains("<", regex=False) & (good["call"] != "...")]
+    for call, g in named.dropna(subset=["call", "freq_hz"]).groupby("call"):
+        f = g["freq_hz"].sort_values()
+        seg = (f.diff() > gap_hz).cumsum()
+        key.loc[f.index] = call + "#" + seg.astype(str)
+    return key
 
 
 def boot_ci(x, n=2000, seed=0):
@@ -188,11 +225,12 @@ def station_report(good, call, binspec):
         print("spread vs reported SNR within this station: rho=%.2f" % r2.statistic)
     except Exception:
         pass
-    g = g.assign(bin=g["slot"].dt.floor(binspec))
-    print("%-6s %4s %9s %9s %8s" % ("bin", "n", "med_spr", "mean_spr", "snr"))
-    for b, x in g.groupby("bin"):
-        print("%-6s %4d %9.3f %9.3f %8.1f" % (b.strftime("%H:%M"), len(x), x["spread_hz"].median(),
-                                              x["spread_hz"].mean(), x["snr_db"].median()))
+    print("\nper message (freq_rel = frequency minus this station's median; GPS-locked rx => TX drift + Doppler)")
+    fmed = g["freq_hz"].median()
+    print("%-6s %8s %9s %9s %5s" % ("time", "spread", "freq_hz", "freq_rel", "snr"))
+    for _, x in g.iterrows():
+        print("%-6s %8.3f %9.3f %+9.3f %5d" % (x["slot"].strftime("%H:%M"), x["spread_hz"], x["freq_hz"],
+                                               x["freq_hz"] - fmed, x["snr_db"]))
 
 
 def main():
@@ -317,6 +355,54 @@ def main():
         for r_ in spr_rows:
             out.append("%-6s %9d | %7.3f %7.3f %7.3f" % r_)
 
+    good["tx"] = tx_segments(good)
+    ntx = good.groupby("tx")["freq_hz"].transform("count")
+    fmed = good.groupby("tx")["freq_hz"].transform("median")
+    good["freq_rel"] = np.where(good["tx"].notna() & (ntx >= a.min_station_msgs), good["freq_hz"] - fmed, np.nan)
+    out.append("")
+    out.append("Frequency per bin, demeaned per transmitter (call + frequency cluster, >= %d ok messages)."
+               % a.min_station_msgs)
+    out.append("With a GPS-locked receiver this is path Doppler + transmitter drift. A common shift of")
+    out.append("all transmitters at sunrise/sunset is the ionospheric signature; per-TX drift is noise.")
+    out.append("%-6s %4s | %-26s | %8s" % ("bin", "n_tx", "mean freq_rel Hz [95% CI]", "med_Hz"))
+    for b, g in good.groupby("bin"):
+        # one value per transmitter per bin, so a frequent station cannot dominate
+        per = g.dropna(subset=["freq_rel"]).groupby("tx")["freq_rel"].median()
+        if len(per) >= 3:
+            lo, hi = boot_ci(per.values)
+            out.append("%-6s %4d | %+.3f [%+.3f,%+.3f]       | %+8.3f" % (
+                b.strftime("%H:%M"), len(per), per.mean(), lo, hi, per.median()))
+        else:
+            out.append("%-6s %4d | n/a" % (b.strftime("%H:%M"), len(per)))
+    rs = good.dropna(subset=["freq_rel"]).groupby("tx")["freq_rel"].std()
+    if len(rs):
+        out.append("within-transmitter frequency scatter (std, Hz): median %.3f over %d transmitters"
+                   % (rs.median(), len(rs)))
+
+    if "two_ray" in good and good["two_ray"].notna().any():
+        out.append("")
+        out.append("Multipath per bin (joint fit; two_ray = a second Doppler component lowered -2logL by > threshold).")
+        out.append("spread = std of the COMBINED spectrum; single = what a one-Gaussian fit alone reports;")
+        out.append("split = separation of the two rays in Hz, ratio = weaker/stronger power.")
+        out.append("%-6s %5s | %-26s | %-8s %-8s | %-8s %-8s" % (
+            "bin", "n_ok", "two-ray fraction [95% CI]", "med_spr", "med_sngl", "med_split", "med_ratio"))
+        for b, g in good.groupby("bin"):
+            tr = g["two_ray"].dropna().astype(float)
+            if len(tr) < 3:
+                continue
+            lo, hi = boot_ci(tr.values)
+            two = g[g["two_ray"] == True]  # noqa: E712
+            out.append("%-6s %5d | %.2f [%.2f,%.2f]            | %-8.3f %-8.3f | %-8s %-8s" % (
+                b.strftime("%H:%M"), len(tr), tr.mean(), lo, hi, g["spread_hz"].median(),
+                g["spread_single_hz"].median(),
+                "%.3f" % two["ray_split_hz"].median() if len(two) else "-",
+                "%.2f" % two["ray_power_ratio"].median() if len(two) else "-"))
+        per = good.dropna(subset=["call", "two_ray"]).groupby("call")["two_ray"].agg(["size", "mean"])
+        per = per[per["size"] >= a.min_station_msgs]
+        if len(per):
+            out.append("stations with >= %d ok messages whose messages are two-ray more than half the time: %d of %d"
+                       % (a.min_station_msgs, int((per["mean"] > 0.5).sum()), len(per)))
+
     if mode_name == "wspr":
         out.append("")
         out.append("WSPR per bin: drift removed (|Hz/min|, transmitter + path combined) and reported power")
@@ -345,6 +431,7 @@ def main():
 
     top = good.dropna(subset=["call"]).groupby("call").agg(
         n=("spread_hz", "size"), slots=("slot", "nunique"), med_spread=("spread_hz", "median"),
+        freq_std=("freq_rel", "std"),
         iqr=("spread_hz", lambda x: np.subtract(*np.percentile(x, [75, 25]))),
         med_dist=("dist_km", "median")).sort_values("n", ascending=False).head(12)
     out.append("")
@@ -355,7 +442,8 @@ def main():
     # per-slot (ok-only medians)
     slots = good.groupby("slot").agg(
         n_ok=("spread_hz", "size"), spread_med=("spread_hz", "median"),
-        shift_med=("shift_hz", "median"), snr_med=("snr_db", "median"),
+        shift_med=("shift_hz", "median"), freq_rel_med=("freq_rel", "median"),
+        two_ray_frac=("two_ray", lambda x: x.dropna().astype(float).mean() if x.notna().any() else np.nan), snr_med=("snr_db", "median"),
         dist_med=("dist_km", "median"), llr_med=("llr", "median")).reset_index()
     tot = df.groupby("slot").agg(n_records=("error", "size"), n_errors=("error", "sum")).reset_index()
     slots = tot.merge(slots, on="slot", how="left")

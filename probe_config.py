@@ -17,7 +17,7 @@ DEFAULTS = {
               "ft8sim": "ft8sim", "wsprsim": "wsprsim",     # ft8sim/wsprsim: legacy, no longer used
               "jt9_depth": 3, "wsprd_args": []},
     "analysis": {"workers": 2, "max_messages_per_slot": 8, "max_backlog": 3, "compute_ci": False,
-                 "out_dir": "."},
+                 "out_dir": ".", "save_iq": False, "iq_dir": "iq"},
 }
 
 

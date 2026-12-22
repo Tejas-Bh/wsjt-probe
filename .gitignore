@@ -8,3 +8,5 @@ ft8-junk.txt
 *.json
 *works*
 data/
+iq/
+validation/noise_bank/

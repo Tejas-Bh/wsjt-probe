@@ -1,0 +1,182 @@
+# Estimator validation by injection (wsjt-probe, WSPR)
+
+Last updated 2026-12-21. Reproduce with the commands under each section. Raw per-trial results are the
+`validation/inject_*.csv` files; the console summary of the real-noise campaign is
+`validation/campaign_real_noise.log`.
+
+## Question
+
+Can the pipeline (`wsprd` decode -> `wsprcode` symbols -> alignment -> pilot/drift removal ->
+maximum-likelihood Doppler fit) recover a channel whose Doppler shift, Doppler spread and drift are
+known exactly? This separates "the estimator cannot see it" from "the ionosphere is not changing".
+
+## Method
+
+`validation/inject_test.py` builds a 120 s slot (noise + one injected WSPR transmission with a known
+channel) and calls the real `slot_pipeline.process_slot`, `wsprd` included. A trial `wsprd` cannot
+decode is counted as undecoded, not dropped. SNR is quoted in 2500 Hz as WSPR does.
+
+Channel model: each ray is Rayleigh fading with a Gaussian Doppler spectrum (std `sigma`, mean offset
+`m`, power fraction `p`), plus an optional linear drift of the whole signal. Truth the estimator is
+compared with:
+
+    sigma_eq = sqrt( sum p_i (sigma_i^2 + m_i^2) - (sum p_i m_i)^2 )    std of the combined spectrum
+    freq     = f_sig + sum p_i m_i + drift * (time at mid-transmission) absolute audio frequency
+
+Noise is either synthetic white Gaussian, or REAL Kiwi noise (`validation/make_noise_bank.py`): clean
+windows cut from saved Kiwi slots, mixed to the WSPR audio position and scaled by their measured local
+noise density. The Kiwi's noise in clean windows is near-Gaussian and white (kurtosis 3.0-3.1, no line
+above 1 dB), so the two noise types agree.
+
+## Results with the ORIGINAL estimator (before the drift and two-ray work, 2026-12-21)
+
+### 1. Spread recovery (single ray, no drift)
+
+`python validation/inject_test.py --scenario spread --reps 4 --noise-bank validation/noise_bank`
+
+| true spread (Hz) | recovered median, real Kiwi noise (Hz) | white noise (Hz) |
+|---|---|---|
+| 0 (pure carrier) | 0.005 (the lower bound of the fit) | 0.005 |
+| 0.02 | 0.019-0.020 | 0.017-0.019 |
+| 0.05 | 0.048-0.052 | 0.047-0.049 |
+| 0.10 | 0.097-0.103 | 0.098-0.100 |
+| 0.20 | 0.199-0.204 | 0.205-0.211 |
+| 0.40 | 0.35-0.47, scattered | about 0.35 |
+
+72 of 72 decoded at SNR -12, -18 and -24 dB, with no dependence on SNR. Median absolute error of the
+absolute frequency (decoder Hz + fitted shift): 0.001-0.016 Hz up to 0.2 Hz spread, 0.03 Hz at 0.4.
+Spreads near the symbol-rate Nyquist limit (0.73 Hz; the fit is unreliable above about half that)
+degrade, as expected.
+
+### 2. Drift removal
+
+`python validation/inject_test.py --scenario drift --reps 3 --noise-bank validation/noise_bank --snr=-15,-22 --sigma 0.03,0.1`
+
+- No drift: removal never applied (0 of 12), spread unbiased (0.033 and 0.030 against a true 0.030;
+  0.095 and 0.097 against 0.100). The "dechirp absorbs real fading" worry did not materialise.
+- Drift 0.15 Hz/min or more: always detected; estimated 0.11-0.14 for a true 0.15, 0.42 for a true 0.40.
+- Drift 0.05-0.15 Hz/min: the removal is gated by a likelihood gain of 3 and was often skipped; when
+  skipped the spread read 10-20% high (0.115 for a true 0.100). This is where typical real WSPR drift
+  sits (median 0.12 Hz/min in the first night's data), so it adds transmitter-dependent scatter.
+
+### 3. Two rays (ordinary/extraordinary-like): a bias in the single-Gaussian model
+
+`python validation/inject_test.py --scenario tworay --reps 3 --noise-bank validation/noise_bank --snr=-15,-22`
+
+Two equal-ish rays, each sigma 0.03 Hz, separated by the listed amount:
+
+| ray separation (Hz) | true combined spread (Hz) | reported (Hz) |
+|---|---|---|
+| 0.1 | 0.058 | 0.051-0.055 |
+| 0.2 | 0.104 | 0.068-0.081 |
+| 0.4 | 0.201 | 0.117-0.146 |
+
+The reported spread still rises with the true spread, so trends survive, but they are compressed by a
+third or more once the spectrum is two-lobed, and the existence of two modes is invisible. This is the
+main motivation for the two-component fit.
+
+## What these tests do NOT cover
+
+- Receiver phase noise / clock jitter (only visible on a real carrier). The Kiwi is GPS-locked, but
+  that has not been measured.
+- Transmitter phase noise (may set a floor near 0.05 Hz for cheap WSPR transmitters; untested).
+- Non-Gaussian or time-varying fading beyond the two-ray case; amplitude-dependent AGC action on the
+  signal itself; interference inside the signal bandwidth.
+- Anything about whether a measured Doppler is the ionosphere or something else: a baseline carrier or
+  a second receiver is still needed for that.
+
+## Real-data notes
+
+- 2026-12-21: the strongest lines in the Kiwi passband were transient (a 34 dB line at -601 Hz for two
+  slots, then gone), so there is no steady in-band carrier to use as a free baseline.
+- `doppler_shift_hz` alone is only a residual against `wsprd`'s 1 Hz-resolution frequency; the absolute
+  frequency is `freq_hz` (stored since 2026-12-04; recomputed by `aggregate.py` for older files). With the
+  GPS-locked Kiwi, demean it per transmitter.
+
+## Results with the joint drift + two-ray estimator (2026-12-21, `channel_estimator.fit_channel`)
+
+What changed: the linear drift is now a parameter of the likelihood (always fitted, quadratic phase about
+mid-transmission) instead of "dechirp, keep if the likelihood gain exceeds 3"; a second Gaussian Doppler
+component is accepted only if it lowers -2 log L by more than `TWO_RAY_DELTA` = 15 (3 extra parameters);
+the headline `doppler_spread_hz` is then the std of the COMBINED spectrum, with the single-Gaussian value
+kept as `spread_single_hz`, and `rays`, `ray_split_hz`, `ray_power_ratio` recorded. Frequencies now refer
+to mid-transmission (`quality.freq_ref == "mid"`). FT8 still uses the old path (`legacy`).
+
+Calibration on synthetic symbol series (`validation/z_sim.py`, no wsprd; hundreds of trials):
+
+- Single ray, 64 trials: spread unbiased (0.028-0.030 for a true 0.030, 0.099-0.102 for 0.100), drift error
+  about 0.01 Hz/min, false two-ray detections 0/64 (second-ray gain: 90th percentile at most 7.7 against the
+  threshold 15, so there is margin; a lower threshold could be tried with more trials).
+- Noise only, 120 trials, 5-parameter fit: LLR 99th percentile 10.1, max 14.4.
+- Two rays (each sigma 0.03 Hz, powers 0.55/0.45), 6 trials per cell:
+
+| ray separation (Hz) | detected at -15 / -22 dB | combined spread true -> estimated | single-Gaussian would say |
+|---|---|---|---|
+| 0.08 | 0/6, 0/6 | 0.050 -> 0.041-0.045 | 0.041-0.045 |
+| 0.15 | 4/6, 2/6 | 0.080 -> 0.063-0.080 | 0.056-0.061 |
+| 0.25 | 6/6, 6/6 | 0.128 -> 0.127-0.128, separation 0.25 | 0.076-0.091 |
+| 0.40 | 6/6, 6/6 | 0.201 -> 0.200-0.203, separation 0.40 | 0.116-0.140 |
+
+  Resolution limit: about 0.12-0.15 Hz separation for two 0.03 Hz rays (roughly 4 sigma).
+
+Full-pipeline check (`validation/inject_test.py`, wsprd included, REAL Kiwi noise):
+
+- Noise-only LLR through the whole estimator (alignment search included), 36 trials: p99 9.6, max 9.9, none
+  above `llr_min` = 15. The gate stays at 15.
+- Drift (sigma 0.03 and 0.1, drift 0 / 0.05 / 0.15 / 0.4 Hz/min, SNR -15 and -22), 48 trials, all decoded:
+  recovered drift 0.05 / 0.15 / 0.39-0.40 (true 0.05 / 0.15 / 0.40), spread 0.026-0.034 for a true 0.030 and
+  0.090-0.112 for a true 0.100. The earlier +10-20% bias at drift 0.05-0.15 is gone.
+- Two rays (separation 0.1 / 0.2 / 0.4, 18 trials): combined spread 0.051-0.055 / 0.103-0.106 / 0.200-0.204 for
+  a truth of 0.058 / 0.104 / 0.201 (the old estimator said 0.051-0.055 / 0.068-0.081 / 0.117-0.146).
+- Spread regression (sigma 0 to 0.2, 20 trials): unchanged from the old estimator (0.020 -> 0.020, 0.050 ->
+  0.049-0.052, 0.100 -> 0.101-0.112, 0.200 -> 0.199-0.204; the 0.200 / -24 dB case had a 0.042 Hz frequency error,
+  2 trials).
+
+Cost: about 5 s per message for the single fit and 15-18 s with the two-ray search, measured on a machine
+shared with the live capture; the likelihood uses a 4-point-per-half window quadrature (error 3e-4 of the
+signal power vs the 16-point rule).
+
+Still untested: two rays of unequal width, three or more rays, a ray weaker than about 0.3 of the total power,
+time-varying (non-stationary) fading inside one transmission, and real transmitter phase noise.
+
+## First comparison on real data (2026-12-21, one saved slot, 8 messages, old vs joint estimator)
+
+`reprocess.py` on `wspr_iq_20261221_152200.npz`. Anecdotal (one slot), but consistent with the injection results:
+
+- M7IAF: spread 0.173 (old, drift ignored) -> 0.065 (joint, drift -0.18 Hz/min). The old estimator inflated the
+  spread of a drifting transmitter by about 2.7x; this is larger than the 10-20% seen in the injection test
+  because that test only covered drifts of 0.05-0.15 Hz/min at moderate spreads.
+- G4HSB (+1 dB, strong): flagged two-ray, separation 0.19 Hz, power ratio 0.27, combined spread 0.180 against 0.105
+  from the single-Gaussian fit.
+- Absolute frequency at mid-transmission moved by up to 0.14 Hz for drifting transmitters. The per-transmitter
+  frequency scatter measured on the old-estimator data (about 0.15-0.23 Hz) therefore includes estimator error and
+  should be re-measured after reprocessing before it is read as ionospheric.
+
+## Full overnight run, joint estimator (2026-12-21, 14:44-22:38 UTC, Kiwi in Central Europe, 40 m WSPR)
+
+All 237 saved slots reprocessed with `reprocess.py` (3 shards, about 5.5 h); 211 slots decoded something. 787 messages,
+699 pass the quality gate, no analysis errors. Aggregated per hour with `aggregate.py --mode wspr --bin 60min`.
+
+Spread (the dusk signal):
+- Median spread 0.082-0.089 Hz at 14:00-16:59, 0.048-0.062 Hz from 17:00 to 22:59 (about 30% lower).
+- Station-demeaned: +0.02 to +0.03 Hz in the afternoon bins (CIs exclude 0), about 0 from 17:00. Spearman of
+  station-demeaned spread against time: rho = -0.21 (n = 632, p ~ 1e-7, optimistic: messages are not independent).
+- Lower envelope (p10 over stations) 0.05 -> 0.03-0.04 Hz. Spread vs reported SNR: rho = 0.05, so this is not an
+  SNR floor effect. Median SNR fell from -16 to -25 dB around 17:00 and recovered to about -18 dB by 22:00;
+  the spread stayed low throughout.
+
+Multipath: two-ray fraction 0-10% per hour (CIs wide, no dusk trend); 1 of 61 stations two-ray in more than half
+its messages; rays typically 0.2 Hz apart, ratio 0.3-0.5. Multipath changes the combined spread only slightly on
+these paths (median 0.082 vs 0.079 single-Gaussian in the 15:00 bin).
+
+Absolute frequency (freq_hz demeaned per transmitter):
+- The first aggregate pooled hashed `<...>` calls under one label and gave a 0.41 Hz scatter and a -0.57 Hz
+  outlier at 18:00. `tx_segments` now leaves hashed-call messages out of the demeaning.
+- After that fix: 30 transmitters, scatter std 0.24 Hz (robust, MAD-based 0.17 Hz), hourly means all
+  consistent with zero (CIs about +-0.2 Hz). No common dusk shift is visible.
+- The scatter does not fall with symbol SNR (robust 0.19 / 0.12 / 0.15 Hz for low / mid / high), so it is not
+  estimator noise; it grows with |drift| (0.10 / 0.21 / 0.21 Hz for low / mid / high), and 10% of messages are more
+  than 0.5 Hz from the transmitter's median. This looks like transmitter frequency wander (free-running oscillators,
+  warm-up, and drift within the 110 s) rather than path Doppler. The path Doppler is below it.
+- Reading a path Doppler off absolute frequency needs a reference carrier that does not wander (the DCF77 idea,
+  not yet implemented), or many more messages per transmitter.

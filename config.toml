@@ -29,3 +29,5 @@ max_messages_per_slot = 8       # random subset if more are decoded (keeps dista
 max_backlog = 3                 # skip a slot if this many slots are still being analysed
 compute_ci = false              # spread confidence interval: ~0.5 s extra per message
 out_dir = "data"
+save_iq = false                 # testing: also keep each slot's raw IQ in iq_dir (WSPR ~11.5 MB/slot, FT8 ~2 MB)
+iq_dir = "iq"

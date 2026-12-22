@@ -79,6 +79,24 @@ def _symbols(spec, message, cfg):
     return _SYM_CACHE[key]
 
 
+def absolute_freq_hz(decoder_hz, est, spec):
+    """Received audio frequency of the tone-set centre at MID-transmission.
+
+    doppler_shift_hz alone is only the residual against the decoder's frequency (wsprd reports
+    1 Hz steps), so the absolute value is decoder_hz + doppler_shift_hz. When drift was removed,
+    that frequency refers to the transmission start; move it to the middle so drifting and
+    non-drifting messages are comparable. With a GPS-locked receiver this is (transmitter
+    frequency + path Doppler): demean per station to see the Doppler."""
+    shift = est["channel"].get("doppler_shift_hz")
+    if shift is None or decoder_hz is None:
+        return None
+    q = est["quality"]
+    mid = 0.0
+    if q.get("drift_removed") and q.get("freq_ref") != "mid":     # joint fit already refers to mid-transmission
+        mid = q["drift_hz_per_min"] / 60.0 * (spec.n_symbols * spec.symbol_s / 2.0)
+    return float(decoder_hz + shift + mid)
+
+
 def process_slot(audio, iq, slot_utc, cfg):
     t0 = time.time()
     spec = get_mode(cfg["channel"]["mode"])
@@ -91,6 +109,15 @@ def process_slot(audio, iq, slot_utc, cfg):
         iq = np.asarray(iq)
         if len(iq) < n_total:
             iq = np.pad(iq, (0, n_total - len(iq)))
+        if an.get("save_iq"):
+            # testing aid: keep the raw slot so algorithm changes can be re-run on real data
+            # (reprocess.py). WSPR ~11.5 MB/slot (IQ only: the audio is unused), FT8 ~2.1 MB/slot.
+            os.makedirs(an["iq_dir"], exist_ok=True)
+            np.savez(os.path.join(an["iq_dir"], "%s_iq_%s.npz" % (
+                spec.name, time.strftime("%Y%m%d_%H%M%S", time.gmtime(slot_utc)))),
+                iq=iq.astype(np.complex64),
+                audio=(np.asarray(audio, dtype=np.float32) if spec.name == "ft8" else np.zeros(1, np.float32)),
+                slot_utc=slot_utc, dial_khz=cfg["channel"]["dial_khz"])
         decoded = _decode(audio, iq, slot_utc, spec, cfg, tmp)
         total = len(decoded)
         if an["max_messages_per_slot"] and total > an["max_messages_per_slot"]:
@@ -111,6 +138,9 @@ def process_slot(audio, iq, slot_utc, cfg):
                 rx = w.isolate_iq(iq, centre, bw, FS)
                 ref = w.reference_baseband(sym, spec, FS, len(iq))
                 est = ce.estimate_channel(rx, ref, FS, msg["dt"], compute_ci=an["compute_ci"], spec=spec)
+                est["channel"]["freq_hz"] = absolute_freq_hz(msg["hz"], est, spec)
+                if est["channel"]["freq_hz"] is not None:
+                    est["channel"]["rf_freq_hz"] = cfg["channel"]["dial_khz"] * 1e3 + est["channel"]["freq_hz"]
                 entry["radar_analysis"] = {"message": msg, "channel": est["channel"],
                                            "quality": est["quality"], "z": est["z"]}
             except Exception as e:                       # keep the text so failures can be classified

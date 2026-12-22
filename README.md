@@ -28,3 +28,10 @@ __This is where I believe amateur radio modes could be used__.
 ## Acknowledgements
 __weakmon__ is used for encoding and decoding FT8 signals.
 __kiwiclient__ is used for connection to KiwiSDR.
+
+## Running it and further documentation
+- `docs/PIPELINE.md`: how the pipeline works, how to run it, configuration, output format, aggregation,
+  reprocessing saved IQ, conventions, known limits, troubleshooting, file map.
+- `validation/RESULTS.md`: what has been validated (and what has not), with the commands to reproduce it.
+- Quick start (from the project root): `OMP_NUM_THREADS=1 env/bin/python probe.py config.toml`, then
+  `env/bin/python aggregate.py <out_dir> --mode wspr`.

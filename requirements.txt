@@ -1,0 +1,7 @@
+# wsjt-probe (Python 3.11+; the project env is env/ on 3.12). WSJT-X tools (wsprd, wsprcode, jt9, ft8code)
+# must be installed separately and on PATH.
+numpy
+scipy
+pandas
+pyrtlsdr      # only for an RTL-SDR receiver
+tomli         # only on Python < 3.11
