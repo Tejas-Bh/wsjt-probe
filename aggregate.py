@@ -242,6 +242,8 @@ def main():
     ap.add_argument("--out", default="wsjt_probe")
     ap.add_argument("--min-station-msgs", type=int, default=3)
     ap.add_argument("--station", default=None, help="print the within-station spread series for CALL and exit")
+    ap.add_argument("--pair-gap-min", type=float, default=10.0, dest="pair_gap_min",
+                    help="max gap in minutes for slot-to-slot frequency pairs (default 10)")
     ap.add_argument("--far-km", type=float, default=1000.0, help="threshold for the 'far' fraction")
     a = ap.parse_args()
 
@@ -378,6 +380,30 @@ def main():
     if len(rs):
         out.append("within-transmitter frequency scatter (std, Hz): median %.3f over %d transmitters"
                    % (rs.median(), len(rs)))
+
+    # slot-to-slot frequency change of one transmitter. Transmitter oscillators wander slowly, so over a few
+    # minutes a change in frequency is mostly path variation; the mean across paths cancels (either sign) but
+    # the size of the change does not.
+    gg = good.dropna(subset=["tx", "freq_hz"]).sort_values(["tx", "slot"]).copy()
+    gg["gap_min"] = gg.groupby("tx")["slot"].diff().dt.total_seconds() / 60
+    gg["df"] = gg.groupby("tx")["freq_hz"].diff()
+    pr = gg[(gg["gap_min"] > 0) & (gg["gap_min"] <= a.pair_gap_min)]
+    if len(pr) >= 10:
+        rob = lambda x: 1.4826 * np.median(np.abs(x - np.median(x)))
+        out.append("")
+        out.append("Slot-to-slot frequency change, same transmitter, gap <= %g min (robust sigma = 1.4826*MAD)." %
+                   a.pair_gap_min)
+        out.append("Pairs are binned by the later slot. A drop at dusk alongside the spread is the ionospheric signature.")
+        out.append("%-6s %6s | %9s %9s %9s" % ("bin", "pairs", "sigma_Hz", "med_|df|", "med_df"))
+        for b, g in pr.groupby("bin"):
+            if len(g) >= 5:
+                out.append("%-6s %6d | %9.3f %9.3f %+9.3f" % (b.strftime("%H:%M"), len(g), rob(g["df"]),
+                                                              g["df"].abs().median(), g["df"].median()))
+            else:
+                out.append("%-6s %6d | n/a" % (b.strftime("%H:%M"), len(g)))
+        out.append("by gap: " + "  ".join("%s min: %.3f Hz (%d)" % (lab, rob(g["df"]), len(g)) for lab, g in
+                                           pr.groupby(pd.cut(pr["gap_min"], [0, 4, 10, 30, 120]), observed=True)
+                                           .__iter__() if len(g) >= 5 for lab in [str(lab)]))
 
     if "two_ray" in good and good["two_ray"].notna().any():
         out.append("")

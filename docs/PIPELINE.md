@@ -264,9 +264,14 @@ Report sections:
 2. **Binned trends**: spread per time bin, raw and station-demeaned.
 3. **Frequency per bin, demeaned per transmitter.** `freq_hz` minus the transmitter's median, where a
    transmitter is a callsign plus a frequency cluster (a call is split where its frequencies are more than 2 Hz
-   apart: hashed `...` calls and band-hopping stations would otherwise swamp a sub-Hz Doppler). One value per
-   transmitter per bin so a frequent station cannot dominate. A common shift of all transmitters (sunrise,
-   sunset) is the ionospheric signature; per-transmitter drift is noise.
+   apart). Messages with hashed `<...>` calls get no transmitter key and are left out, because several
+   transmitters pool under one label. One value per transmitter per bin so a frequent station cannot dominate.
+   A common shift is unlikely to show: path Doppler has either sign per path and transmitter wander (0.2 Hz
+   over hours) hides it. Prefer the next section.
+3b. **Slot-to-slot frequency change** (`--pair-gap-min`, default 10): for the same transmitter in consecutive
+   slots, the robust sigma, median |df| and median df of the frequency difference per bin, plus sigma by gap.
+   Oscillator wander is slow, so over minutes this is mostly path variation. A dusk drop alongside the spread
+   is the ionospheric signature.
 4. **Multipath per bin** (joint-fit data only): fraction of messages with two rays and its interval, combined vs
    single-Gaussian spread, median ray separation and power ratio, number of stations that are mostly two-ray.
 5. path distance and per-station spread statistics, WSPR drift and reported power, rank correlations, the
