@@ -121,7 +121,12 @@ def process_slot(audio, iq, slot_utc, cfg):
         decoded = _decode(audio, iq, slot_utc, spec, cfg, tmp)
         total = len(decoded)
         if an["max_messages_per_slot"] and total > an["max_messages_per_slot"]:
-            decoded = random.Random(int(slot_utc)).sample(decoded, an["max_messages_per_slot"])
+            # priority_calls (e.g. a GPS-locked beacon) are always kept; the rest is a random sample
+            pri = {c.upper() for c in an.get("priority_calls", [])}
+            keep = [m for m in decoded if pri & set(m["message"].upper().split())]
+            rest = [m for m in decoded if m not in keep]
+            room = max(an["max_messages_per_slot"] - len(keep), 0)
+            decoded = keep + random.Random(int(slot_utc)).sample(rest, min(room, len(rest)))
 
         log = []
         for msg in decoded:
