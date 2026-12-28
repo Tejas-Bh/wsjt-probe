@@ -262,3 +262,41 @@ transmitter (WSPRSonde-8, Turn Island Systems; Leo Bodnar GPSDO), about a dozen 
 more planned across North America; also installed at the WWV/WWVH sites for Doppler comparison. With both ends locked,
 frequency deviation is attributable to propagation. Sources: https://hamsci.org/node/987,
 https://hamsci.org/sites/default/files/pages/hamsci_workshop_2024/posters/P17_Robinett_WSPRSonde_WSPRDaemon.pdf
+
+## Second receiver, pre-dawn to morning, and same-distance checks (2026-12-28)
+
+Capture: Roth, Bavaria (JN59MF), KiwiSDR with a discone, GPS good (8 satellites), 40 m WSPR, 02:50-09:56 UTC, 207 slots
+saved, 802 decoded messages analysed, 685 ok (85%). A different receiver from the Dec 21 run (Gerwisch), so the two
+runs are separate datasets, not one series. Waldheim (the proxy Kiwi) refused connections after about an hour on
+Dec 27 and again on Dec 28, so it contributed only 22 slots on Dec 27 (01:52-02:48 UTC, no TI4JWC). The probe code was
+unchanged from the Dec 21 reprocessing, so the saved output was aggregated directly. Run: `aggregate.py --mode wspr
+--bin 60min --rx-grid JN59MF`.
+
+TI4JWC and WW0WWV: none decoded in 02:50-09:56 UTC (priority_calls were set, so a decode would have been kept). The
+discone (receiver SNR 10 dB) probably could not hear TI4JWC at about -22 dB. One night does not exclude propagation.
+
+Binned spread (60 min, median over ok messages, Hz): 0.027-0.029 at 02:00-04:00, 0.086 at 05:00 (14 messages, 5
+stations), 0.041-0.051 from 06:00 to 09:00. Within-station slot-to-slot frequency sigma: 0.04-0.06 Hz at 03:00-05:00,
+0.24-0.30 Hz at 07:00-09:00 (6-34 pairs per bin; the daytime nearby stations include some that wander by themselves, e.g.
+OK2JO, I0LYO, DB1IAT at 0.5-1.0 Hz). Two-ray fraction 5-7% after sunrise; none of 64 stations is two-ray more than half
+the time. Spread vs reported SNR rho = 0.02.
+
+Same-distance checks (ok messages with a distance; night = 02:00-04:59, day = 06:00-09:59 for Roth; afternoon =
+14:00-16:59, evening >= 17:00 for Dec 21 re-aggregated with `--rx-grid JO62`, an approximate grid for Gerwisch):
+
+    run      band    snr_sym   period A (n, stn) med    period B (n, stn) med    p msgs   p stn    shared stn
+    Roth     1-2k    all       night 28, 7   0.031      day 70, 22   0.050       0.001    0.048    6 (2 narrower by day)
+    Roth     1-2k    >= 2 dB   night 11, 6   0.045      day 45, 18   0.049       0.16     0.31     4 (3 narrower by day)
+    Dec 21   1-2k    all       aft 140, 36   0.091      eve 266, 24  0.053       1e-17    1e-5     17 (15 narrower in eve)
+    Dec 21   1-2k    >= 2 dB   aft 99, 33    0.102      eve 137, 21  0.057       3e-16    3e-5     15 (14 narrower in eve)
+    Dec 21   1-4k    >= 2 dB   aft 101, 34   0.104      eve 168, 25  0.060       2e-14    1e-4     16 (15 narrower in eve)
+
+Roth coverage limits the comparison: every night message came from >= 1000 km, and almost every day message from <
+1000 km, so only the 1-2k band has both. Median snr_sym there is 0.8 dB at night and 3.3 dB by day, i.e. below the
++2 dB at which the quality gate starts favouring narrow spreads (see the SNR section above); with snr_sym >= 2 dB the
+night-day difference disappears (0.045 vs 0.049 Hz, 11 night messages from 6 stations). Daytime spread does not depend
+on distance (Spearman 0.08, p = 0.07), so path length alone does not explain it either. Reading: the Roth post-sunrise
+rise is not established; it may be gate selection plus few night messages. The Dec 21 dusk drop survives both the
+same-distance band and the symbol-SNR cut (median snr_sym 6.6 vs 6.2 dB, 14 of 15 shared stations narrower in the
+evening) and stays the stronger result. Wanted next: more usable night data at snr_sym >= 2 dB (a quieter antenna or
+more nights), and the Pruhonice comparison for any run whose trend survives these checks.
