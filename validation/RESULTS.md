@@ -300,3 +300,37 @@ rise is not established; it may be gate selection plus few night messages. The D
 same-distance band and the symbol-SNR cut (median snr_sym 6.6 vs 6.2 dB, 14 of 15 shared stations narrower in the
 evening) and stays the stronger result. Wanted next: more usable night data at snr_sym >= 2 dB (a quieter antenna or
 more nights), and the Pruhonice comparison for any run whose trend survives these checks.
+
+## Roth, second night (2026-12-29, 05:56-09:58 UTC) and Waldheim partial
+
+Capture: Roth, Bavaria (JN59MF), same receiver and config as Dec 28, 40 m WSPR, 118 slots with IQ saved, 112 with decodes,
+725 messages analysed, 619 ok (85%); with `--min-snr-sym 2` 304 are kept. No failed connects, no skipped slots. Waldheim
+(proxy Kiwi) was tried first and delivered 05:22-05:48 UTC (14 slots saved, 7 with decodes), then the proxy refused
+connections again, so Roth was started at 05:56 UTC. The Waldheim partial is too short to analyse alone. TI4JWC and
+WW0WWV: none decoded on either receiver (priority_calls were set).
+
+This run has no night half, so the night-vs-day check could not be repeated. Instead, early morning (06:00-08:00 UTC) vs
+later morning (08:00-10:00 UTC), at matched distance, for both Roth nights (ok messages with a distance):
+
+    night   band       snr_sym   06-08 (n, stn) med    08-10 (n, stn) med    p msgs   p stn    shared stn (wider later)
+    Dec 29  500-1000   all       107, 33  0.037        120, 34  0.058        0.001    0.027    23 (16)
+    Dec 29  500-1000   >= 2 dB   56, 26   0.053        66, 24   0.076        0.003    0.007    14 (12)
+    Dec 29  0-500      all       46, 19   0.032        235, 49  0.054        0.001    0.023    18 (11)
+    Dec 29  0-500      >= 2 dB   17, 14   0.055        115, 41  0.074        0.14     0.14     13 (6)
+    Dec 29  1000-2000  >= 2 dB   31, 19   0.052        12, 5    0.149        0.001    0.015    2 (2)
+    Dec 28  500-1000   all       118, 29  0.045        132, 35  0.050        0.45     0.86     20 (11)
+    Dec 28  500-1000   >= 2 dB   62, 25   0.059        84, 25   0.063        0.53     0.88     14 (8)
+    Dec 28  0-500      all       40, 10   0.043        196, 43  0.044        0.50     0.46     9 (4)
+
+Hour-by-hour medians (all ok messages, Hz) agree at 06:00 and 09:00 UTC (Dec 28 / Dec 29: 0.042 / 0.037 and 0.051 / 0.050)
+but differ at 08:00 (0.041 / 0.060); at 07:00 they are 0.045 / 0.034. 76 stations were heard on both nights; their
+median spreads are weakly correlated (Spearman 0.28, p = 0.015). Slot-to-slot frequency sigma is 0.18-0.33 Hz in every
+bin of the Dec 29 run (23-28 pairs per bin), with no clear time pattern; as before this is dominated by transmitter
+wander.
+
+Reading: on Dec 29 the spread rises after about 08:00 UTC and the rise survives the symbol-SNR cut at 500-1000 km (12 of
+14 shared stations wider, p = 0.007 by station). On Dec 28, same receiver, same hours and the same distance band, there is
+no rise. The 1000-2000 km differences rest on 12 messages from 5 stations or fewer. So the morning rise is seen on one
+night of two and is not established as a daily sunrise effect; the Dec 21 dusk drop remains the only result that is robust
+to both the same-distance and symbol-SNR checks. Open: more nights (ideally including the pre-dawn half), and ionosonde
+data for the nights that show a transition.
