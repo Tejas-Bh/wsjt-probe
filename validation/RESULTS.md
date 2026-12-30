@@ -378,3 +378,15 @@ unknown, so shift is not interpretable, and it was not heard at the Roth receive
 Wanted next: (1) the clock cross-check against other stations in the same slots (existing JSON only); (2) comparison of
 the 02:00-03:00, 08:00-10:00 and 14:20-15:20 UTC deviation series with the Boulder digisonde (GIRO) height and foF2
 trends for the same hours; (3) a second night, ideally covering dusk, which this run missed.
+
+Clock cross-check (Montana, same day): per-slot median frequency residual of the four stable other stations (KB5RG, N3AIU,
+N5CSC, W6EXT; at least 15 ok spots each, small wander; residual = frequency minus the station's own median), 20-min bins,
+against WW0WWV deviation. Only 2-9 spots per bin and the stations' own path Doppler is not removed, so this can exclude a
+common clock drift above about 0.3-0.5 Hz, not below.
+- 08:40-09:40 UTC: reference stays within about +-0.15 Hz while WW0WWV falls from +0.26 to -0.68 Hz. The 1.4 Hz fall is
+  not a common-mode (clock) effect. (One bin at 08:20 shows the reference at +0.55 Hz, from 2 spots only.)
+- 14:20-15:20 UTC: reference flat to higher (+0.1 to +0.4 Hz) while WW0WWV falls from +0.76 to +0.23 Hz; not mirrored.
+- 02:00-02:40 UTC: the 0.24 Hz swing is inside the reference scatter (-0.10 to +0.02 Hz, s.e. up to 0.15); a common drift of
+  0.1-0.2 Hz is not excluded.
+Reading: the large swings are specific to the WW0WWV signal (path, or fits at weak SNR), not receiver clock. The small
+ones remain open until compared with an independent measurement (GIRO digisonde).
