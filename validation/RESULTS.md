@@ -334,3 +334,47 @@ no rise. The 1000-2000 km differences rest on 12 messages from 5 stations or few
 night of two and is not established as a daily sunrise effect; the Dec 21 dusk drop remains the only result that is robust
 to both the same-distance and symbol-SNR checks. Open: more nights (ideally including the pre-dawn half), and ionosonde
 data for the nights that show a transition.
+
+## Montana, GPS-locked WW0WWV on one path (2026-12-30, 02:04-15:30 UTC)
+
+Capture: EurekaSDR #2, Montana (DN28, `sdr2.eurekasdr.org:8074`), 40 m WSPR, 324 slots with IQ saved, 305 with decodes,
+1,596 ok messages (`aggregate.py --rx-grid DN28`). Gap of about 35 min (02:49-03:24 UTC) from stalled restarts, a few
+single missing slots, 3 stall events in total, none after 03:24. Two earlier US attempts gave nothing usable: Westminster,
+CO (3 h, 279 messages, no WW0WWV; 84 km from Fort Collins, probably inside the 40 m skip zone, not confirmed) and Alberta
+(stalled on every slot, no IQ).
+
+WW0WWV (Fort Collins, DN70, 1189 km median path) is the one GPS-disciplined transmitter we have a nominal frequency for
+(7040050.130 Hz, from the HamSCI/Robinett post; not independently verified, nor is the Kiwi's own frequency accuracy).
+152 spots, 135 quality ok, 23 two-ray. Deviation = `rf_freq_hz` - 7040050.130 Hz, ok spots only unless noted:
+
+    window (UTC)    n   median snr   deviation range (Hz)    median spread (Hz)   note
+    02:00-03:00    16      +0.5      -0.18 .. +0.06          0.038                smooth fall of 0.24 Hz in 16 min
+    03:50-04:30    14      -21       +0.07 .. +0.12          0.054                weak
+    04:30-06:00    23      -15       -0.09 .. +0.06          0.048                fell to -0.09 at 04:56, then flat
+    08:10-09:35    32      -3.5      -0.95 .. +0.80          0.16                 about 1 Hz fall in 1 h, then more
+    11:40-12:15    13      -16       +0.00 .. +0.07          0.041                flat, narrow
+    14:20-15:20    21      -1        +0.10 .. +0.96          0.095                fall from +0.9 to +0.35 Hz in 10 min
+
+Reading, in order of how much weight it can bear:
+- The estimator's frequency error in injection tests is 0.003-0.008 Hz. The 02:06-02:42 swing (+0.06 to -0.18 and back to
+  0 over 36 min, SNR -11 to +5 dB) and the 14:28-14:46 fall (+0.86 to +0.35 Hz, SNR -18 to +4 dB, spread narrowing from
+  0.13 to 0.02-0.03 Hz) are far outside that, are smooth across consecutive slots, and are measured at SNR above the
+  +2 dB level where the spread estimate is unbiased only in part (many of the spots in the 14:28-14:36 group are below it).
+- The 08:14-09:48 fall (about +0.7 to -1.7 Hz) rests on spots whose SNR fell from -4 to -22 dB and whose spread was
+  0.12-0.31 Hz. After 09:34 the values are in the weak regime and several spots were gated bad. The deviation was back
+  at +0.01 Hz at 11:16, after a 90-min gap with no decodes. Unconfirmed: a poor fit on weak, broadened signals or a real
+  path effect are both possible.
+- Between 11:44 and 12:46 the ok spots sit at +0.00 to +0.07 Hz with spread 0.02-0.07 Hz, so the nominal frequency and
+  the Kiwi are consistent with each other to about 0.03 Hz when the path is calm. A constant offset of that size is not
+  separable from a nominal-frequency error.
+- Clock drift of the Kiwi is not ruled out: a common clock error would shift every signal equally, a path Doppler only
+  this one. The cross-check against other stations in the same slots has not been done. The other frequent stations in
+  this run have slot-to-slot frequency sigma of 0.2-2.3 Hz (unlocked transmitters), so only a subset can serve for it.
+- One path, one receiver, one night. None of this is yet compared with an independent measurement.
+
+TI4JWC (WSPRSonde, Costa Rica): 72 spots, 50 ok, at -14 to -29 dB; spread 0.04-0.30 Hz (median 0.146). Nominal frequency
+unknown, so shift is not interpretable, and it was not heard at the Roth receiver.
+
+Wanted next: (1) the clock cross-check against other stations in the same slots (existing JSON only); (2) comparison of
+the 02:00-03:00, 08:00-10:00 and 14:20-15:20 UTC deviation series with the Boulder digisonde (GIRO) height and foF2
+trends for the same hours; (3) a second night, ideally covering dusk, which this run missed.
