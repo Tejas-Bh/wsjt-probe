@@ -390,3 +390,34 @@ common clock drift above about 0.3-0.5 Hz, not below.
   0.1-0.2 Hz is not excluded.
 Reading: the large swings are specific to the WW0WWV signal (path, or fits at weak SNR), not receiver clock. The small
 ones remain open until compared with an independent measurement (GIRO digisonde).
+
+## Comparison with a GIRO digisonde (Pt. Arguello, 2026-12-30)
+
+Boulder (BC840) and Idaho National Lab (IF843) have no real-time data in GIRO (confirmed by the directory; both queries
+returned "No measurement data"). The nearest station with real-time data is Pt. Arguello, CA (PA836, 34.8 N, 239.5 E),
+about 1,400-1,500 km from both Fort Collins and the Montana receiver, so this is a coarse comparison of ionospheric state
+and timing, not of the layer along the path. Data (local, gitignored like the Pruhonice files): `validation/data/ptarguello_foF2_20261230.txt` and
+`ptarguello_hmF2_20261230.txt` (GIRO DIDBase `fastchar/getbest`, 00:00-14:15 UTC, about 7.5-min cadence, autoscaled;
+CC-BY-NC-SA 4.0; credit the PA836 data provider and the Lowell GIRO Data Center).
+
+    window (UTC)    foF2 (MHz)   hmF2 (km)           WW0WWV deviation (Hz)
+    01:00-02:00     6.2 -> 4.8   254 -> 246          (02:06-02:42: +0.06 -> -0.18 -> 0)
+    03:00-04:30     3.3 -> 2.3   noisy -> 334        weak
+    05:00-08:30     2.5-3.0      297-331             (04:46-05:30: -0.09 .. +0.02)
+    09:00-09:30     3.1          254-260             08:14-09:48: +0.7 -> -1.7
+    10:30-11:30     3.1-3.3      317-323             11:44-12:46: +0.00 .. +0.07 (flat)
+    13:00-14:00     3.5 -> 3.0   284 -> 226          14:28-14:46: +0.86 -> +0.35
+
+Reading (qualitative; no fit done):
+- 08:14-09:48: hmF2 falls from about 305 km (08:30) to 254 km (09:00) and rises again from 09:30 to 317 km (10:30). A
+  falling layer shortens the path (positive shift), a rising one lengthens it (negative), the same sign sequence as the
+  deviation. Order of magnitude: a layer moving 1.7 km/min over a 1,200 km path gives about 0.6 Hz at 7 MHz (1 Hz = 43 m/s
+  of path rate), the same order as the observed fall. This assumes positive deviation means a shortening path and that the
+  nominal frequency and Kiwi are right.
+- 11:44-12:46: hmF2 steady at 297-323 km, matching the flat narrow state.
+- 14:28-14:46: hmF2 falling before dawn (284 -> 253 -> 226 km at 13:00-14:00) matches the positive shift; the digisonde
+  data end at about 14:15, so the WW0WWV fall itself is not covered.
+- 02:06-02:42: hmF2 flat within noise; unresolved (foF2 shows the usual sunset decay).
+- Limits: station 1,400-1,500 km away, autoscaled and noisy heights, hmF2 is the peak not the reflection height, one
+  night. This supports layer motion as the cause of the large swings and does not validate them. Wanted: a nearer station
+  with data, or a repeat night on a path that a digisonde sits under.
