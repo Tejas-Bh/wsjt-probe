@@ -358,8 +358,8 @@ WW0WWV (Fort Collins, DN70, 1189 km median path) is the one GPS-disciplined tran
 Reading, in order of how much weight it can bear:
 - The estimator's frequency error in injection tests is 0.003-0.008 Hz. The 02:06-02:42 swing (+0.06 to -0.18 and back to
   0 over 36 min, SNR -11 to +5 dB) and the 14:28-14:46 fall (+0.86 to +0.35 Hz, SNR -18 to +4 dB, spread narrowing from
-  0.13 to 0.02-0.03 Hz) are far outside that, are smooth across consecutive slots, and are measured at SNR above the
-  +2 dB level where the spread estimate is unbiased only in part (many of the spots in the 14:28-14:36 group are below it).
+  0.13 to 0.02-0.03 Hz) are far outside that and are smooth across consecutive slots. The first spots of the 14:28 group
+  are below the +2 dB level where the spread estimate is unbiased, so the spread there is less certain than the shift.
 - The 08:14-09:48 fall (about +0.7 to -1.7 Hz) rests on spots whose SNR fell from -4 to -22 dB and whose spread was
   0.12-0.31 Hz. After 09:34 the values are in the weak regime and several spots were gated bad. The deviation was back
   at +0.01 Hz at 11:16, after a 90-min gap with no decodes. Unconfirmed: a poor fit on weak, broadened signals or a real
