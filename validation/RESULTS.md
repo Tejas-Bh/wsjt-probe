@@ -421,3 +421,33 @@ Reading (qualitative; no fit done):
 - Limits: station 1,400-1,500 km away, autoscaled and noisy heights, hmF2 is the peak not the reflection height, one
   night. This supports layer motion as the cause of the large swings and does not validate them. Wanted: a nearer station
   with data, or a repeat night on a path that a digisonde sits under.
+
+## Montana dusk (2026-12-30, 22:44-01:58 UTC): same-distance replication of the dusk narrowing
+
+Capture: EurekaSDR #2, Montana (DN28), 40 m WSPR, run from the server laptop (Python env built on the server, `wsprd`
+and `wsprcode` from the WSJT-X package; same code and config as the laptop runs, one start-up stall of two slots before
+samples flowed, then none). 85 slots with IQ, 84 with decodes, 663 messages, 502 ok; 84 WW0WWV spots, 35 TI4JWC.
+`aggregate.py --rx-grid DN28 --bin 60min`.
+
+All-station median spread per hour (ok messages): 22:00 0.132 Hz (n=44), 23:00 0.146 (156), 00:00 0.150 (147), 01:00
+0.114 (155). Two-ray fraction rises to 0.18 [0.12, 0.24] at 01:00 (0.05-0.07 before), with a weaker second ray (power
+ratio 0.24 against 0.58-0.67). Station-demeaned spread vs time: Spearman -0.19. Spread vs reported SNR: 0.00.
+
+Same-distance, SNR-matched check, early (22:00-24:00) vs late (01:00-02:00), ok messages with symbol SNR >= 2 dB:
+
+    band          early (n, stn) med    late (n, stn) med     p msgs    p stn    shared (narrower late)  med snr_sym
+    1000-2000     68, 20  0.153         63, 26  0.106         2.7e-5    0.010    11 (9)                  6.0 / 7.2
+    2000-4000     48, 26  0.213         37, 27  0.126         2.7e-6    0.016    12 (10)                 6.9 / 6.7
+
+Without the SNR cut: 1000-2000 km 0.142 -> 0.096 Hz (p = 1e-4), 2000-4000 km 0.179 -> 0.115 Hz (p = 1e-4). The 0-1000 km
+bands have too few late messages to test (0-6 messages, 1-2 shared stations). WW0WWV alone: 30-min median spread
+0.17-0.22 Hz from 22:30 to 01:30, 0.066 Hz in the 01:30-02:00 bin.
+
+Reading: the spread is lower after dark than around sunset (Montana sunset about 23:30 UTC) at matched distance and
+matched symbol SNR, with most shared stations narrower later. In the 1-2k km band the drop is 31% (Dec 21 at Roth: 44%,
+0.102 -> 0.057 Hz). This is the second night, on a different receiver, continent and path mix, in which the dusk narrowing
+survives both controls. Limits: one night at this receiver; the early window straddles sunset; no dusk-to-dawn null yet.
+
+WW0WWV path shift in the same run (deviation of `rf_freq_hz` from 7040050.130 Hz, ok spots, SNR -20 to +4 dB): swings of
+-0.7 to 0 Hz between 22:44 and 00:44, noisier and weaker 00:48-01:22 (one bad-quality spot at 00:48, +0.46 Hz), narrow
+spread (0.03-0.05 Hz) at 01:24-01:36 and two-ray (0.07-0.11 Hz) at 01:40-01:56. Not yet compared with the digisonde.
